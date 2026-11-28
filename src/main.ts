@@ -26,6 +26,8 @@ export async function run(): Promise<void> {
       dryRun: core.getInput("dry-run"),
       onImmutable: core.getInput("on-immutable"),
       runtimeImportCheck: core.getInput("runtime-import-check"),
+      validate: core.getInput("validate"),
+      validateOnly: core.getInput("validate-only"),
     })
 
     const gitRef = process.env.GITHUB_REF

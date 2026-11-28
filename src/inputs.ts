@@ -20,6 +20,10 @@ interface ActionInputs {
   dryRun: boolean
   onImmutable: OnImmutable
   runtimeImportCheck: RuntimeImportCheck
+  /** Run the archive deploy check before upload. Default true. */
+  validate: boolean
+  /** Pack and run the deploy check, then skip the registry. */
+  validateOnly: boolean
 }
 
 export function parseList(value: string | readonly string[] | undefined): string[] {
@@ -69,12 +73,23 @@ export function parseActionInputs(raw: {
   dryRun?: string
   onImmutable?: string
   runtimeImportCheck?: string
+  validate?: string
+  validateOnly?: string
 }): ActionInputs {
   const onImmutable = blank(raw.onImmutable) ?? "skip-if-digest-matches"
 
   if (onImmutable !== "fail" && onImmutable !== "skip-if-digest-matches") {
     throw new ActionError(
       `Input on-immutable must be "fail" or "skip-if-digest-matches". Received ${JSON.stringify(onImmutable)}.`,
+    )
+  }
+
+  const validate = parseBoolean("validate", raw.validate, true)
+  const validateOnly = parseBoolean("validate-only", raw.validateOnly, false)
+
+  if (validateOnly && !validate) {
+    throw new ActionError(
+      "validate-only runs the deploy check. Leave validate at its default, or set validate: true.",
     )
   }
 
@@ -86,6 +101,8 @@ export function parseActionInputs(raw: {
     dryRun: parseBoolean("dry-run", raw.dryRun, false),
     onImmutable,
     runtimeImportCheck: parseRuntimeImportCheck(raw.runtimeImportCheck),
+    validate,
+    validateOnly,
   }
 
   const packageInput = blank(raw.package)

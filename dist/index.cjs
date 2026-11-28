@@ -8153,10 +8153,10 @@ var require_fixed_queue = __commonJS({
         this.head.push(data);
       }
       shift() {
-        const tail = this.tail;
-        const next = tail.shift();
-        if (tail.isEmpty() && tail.next !== null) {
-          this.tail = tail.next;
+        const tail2 = this.tail;
+        const next = tail2.shift();
+        if (tail2.isEmpty() && tail2.next !== null) {
+          this.tail = tail2.next;
         }
         return next;
       }
@@ -17334,7 +17334,7 @@ var require_permessage_deflate = __commonJS({
     var { createInflateRaw, Z_DEFAULT_WINDOWBITS } = require("node:zlib");
     var { isValidClientWindowBits } = require_util7();
     var { MessageSizeExceededError } = require_errors();
-    var tail = Buffer.from([0, 0, 255, 255]);
+    var tail2 = Buffer.from([0, 0, 255, 255]);
     var kBuffer = /* @__PURE__ */ Symbol("kBuffer");
     var kLength = /* @__PURE__ */ Symbol("kLength");
     var PerMessageDeflate = class {
@@ -17392,7 +17392,7 @@ var require_permessage_deflate = __commonJS({
         }
         this.#inflate.write(chunk);
         if (fin) {
-          this.#inflate.write(tail);
+          this.#inflate.write(tail2);
         }
         this.#inflate.flush(() => {
           if (!this.#inflate) {
@@ -44971,6 +44971,13 @@ function parseActionInputs(raw) {
       `Input on-immutable must be "fail" or "skip-if-digest-matches". Received ${JSON.stringify(onImmutable)}.`
     );
   }
+  const validate = parseBoolean("validate", raw.validate, true);
+  const validateOnly = parseBoolean("validate-only", raw.validateOnly, false);
+  if (validateOnly && !validate) {
+    throw new ActionError(
+      "validate-only runs the deploy check. Leave validate at its default, or set validate: true."
+    );
+  }
   const inputs = {
     include: parseList(raw.include),
     exclude: parseList(raw.exclude),
@@ -44978,7 +44985,9 @@ function parseActionInputs(raw) {
     registryUrl: blank(raw.registryUrl) ?? DEFAULT_REGISTRY_URL,
     dryRun: parseBoolean("dry-run", raw.dryRun, false),
     onImmutable,
-    runtimeImportCheck: parseRuntimeImportCheck(raw.runtimeImportCheck)
+    runtimeImportCheck: parseRuntimeImportCheck(raw.runtimeImportCheck),
+    validate,
+    validateOnly
   };
   const packageInput = blank(raw.package);
   if (packageInput) inputs.packageInput = packageInput;
@@ -45022,8 +45031,8 @@ function redactingLogger(logger) {
 
 // src/publish.ts
 var import_node_crypto3 = require("node:crypto");
-var import_promises7 = require("node:fs/promises");
-var import_node_path16 = require("node:path");
+var import_promises8 = require("node:fs/promises");
+var import_node_path17 = require("node:path");
 
 // src/bytes.ts
 function formatBytes(bytes) {
@@ -51243,7 +51252,7 @@ function listBlock(title, paths, total) {
   return lines.join("\n");
 }
 function renderSummary(info2) {
-  const result = info2.dryRun ? "Dry run. Nothing was uploaded." : info2.skipped ? "The publish was skipped. This version is already published with the same digests." : "Published.";
+  const result = info2.validateOnly ? "Validate only. The deploy check passed. Nothing was uploaded." : info2.dryRun ? "Dry run. Nothing was uploaded." : info2.skipped ? "The publish was skipped. This version is already published with the same digests." : "Published.";
   const lines = [
     "## alchemy.new publish",
     "",
@@ -51471,6 +51480,63 @@ var k2 = () => {
 
 // src/runtime-imports.ts
 var import_sucrase = __toESM(require_dist2(), 1);
+
+// src/worker-exports.ts
+var WORKER_EXPORT_CONDITIONS = [
+  "workerd",
+  "worker",
+  "module",
+  "browser",
+  "production",
+  "import"
+];
+var WORKER_CONDITION_SET = new Set(WORKER_EXPORT_CONDITIONS);
+function workerExportTarget(exportsField, subpath) {
+  if (isString(exportsField)) {
+    if (subpath !== ".") return { status: "unmapped" };
+    return { status: "path", relativePath: exportsField };
+  }
+  if (!isRecord(exportsField)) return { status: "unmapped" };
+  const exact = Object.hasOwn(exportsField, subpath) ? exportsField[subpath] : void 0;
+  if (exact !== void 0) return pickConditional(exact, void 0);
+  const pattern = longestPattern(exportsField, subpath);
+  if (!pattern) return { status: "unmapped" };
+  return pickConditional(pattern.value, pattern.star);
+}
+function longestPattern(map, subpath) {
+  let best;
+  for (const [pattern, value] of Object.entries(map)) {
+    if (!pattern.endsWith("*")) continue;
+    const prefix = pattern.slice(0, -1);
+    if (!subpath.startsWith(prefix)) continue;
+    if (best && prefix.length <= best.prefix) continue;
+    best = { value, star: subpath.slice(prefix.length), prefix: prefix.length };
+  }
+  if (!best) return void 0;
+  return { value: best.value, star: best.star };
+}
+function pickConditional(value, star) {
+  if (value === void 0) return { status: "unmapped" };
+  if (value === null) return { status: "blocked" };
+  if (isString(value)) {
+    return { status: "path", relativePath: star === void 0 ? value : value.replace("*", star) };
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const picked = pickConditional(item, star);
+      if (picked.status === "path") return picked;
+    }
+    return { status: "blocked" };
+  }
+  if (!isRecord(value)) return { status: "blocked" };
+  for (const key of Object.keys(value)) {
+    if (key !== "default" && !WORKER_CONDITION_SET.has(key)) continue;
+    return pickConditional(value[key], star);
+  }
+  return { status: "blocked" };
+}
+
+// src/runtime-imports.ts
 var CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 var DECLARATION_FILE = /\.d\.[cm]?ts$/;
 var SKIP_SOURCE = /\.(?:test|spec|stories)\.[cm]?[jt]sx?$/;
@@ -51565,6 +51631,151 @@ async function findMissingRuntimeImports(rootDir, entrypoint) {
     }
   }
   return { missing: dedupe(missing), warnings: dedupeWarnings(warnings) };
+}
+var GENERATED_WORKER_IMPORTS = [
+  "@alchemy.run/cloudflare/Bridge",
+  "alchemy/Runtime",
+  "effect/Effect"
+];
+var EFFECT_STACK = /^(?:alchemy|@alchemy\.run\/cloudflare)(?:\/|$)/;
+function isGeneratedWorkerImport(specifier) {
+  for (const item of GENERATED_WORKER_IMPORTS) {
+    if (item === specifier) return true;
+  }
+  return false;
+}
+var WORKER_ENTRY = /\bWorker\s*(?:<|\()|\bmain\s*:\s*import\.meta\.url\b/;
+async function findUnresolvedWorkerTargets(rootDir, entrypoint) {
+  await init();
+  const root = (0, import_node_fs8.realpathSync)(rootDir);
+  const seen = /* @__PURE__ */ new Set();
+  const hardFiles = /* @__PURE__ */ new Set();
+  const vitePackages = /* @__PURE__ */ new Set();
+  const queue = [];
+  const workers = [];
+  const push = (file, hard = false) => {
+    if (!file || !insideRoot(root, file)) return;
+    if (hard) hardFiles.add(file);
+    if (!seen.has(file)) queue.push(file);
+  };
+  push(probe((0, import_node_path15.join)(root, entrypoint)));
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (!file || seen.has(file)) continue;
+    seen.add(file);
+    enqueueViteRoot(root, file, vitePackages, push);
+    const hard = hardFiles.has(file);
+    const label = archiveRelative(root, file);
+    const source = (0, import_node_fs8.readFileSync)(file, "utf8");
+    const inPackage = file.split(import_node_path15.sep).includes("node_modules");
+    const specs = runtimeImports(file, source, label).map((item) => stripQuery(item.specifier));
+    if (!inPackage && WORKER_ENTRY.test(source) && specs.some((spec) => EFFECT_STACK.test(spec))) {
+      workers.push({ file, specs });
+    }
+    for (const specifier of specs) {
+      if (specifier === "" || isForeign(specifier)) continue;
+      if (specifier.startsWith(".") || specifier.startsWith("/")) {
+        const target = probe((0, import_node_path15.resolve)((0, import_node_path15.dirname)(file), specifier));
+        if (target && isCodeFile(target)) push(target, hard);
+        continue;
+      }
+      const aliased = resolveAlias(root, file, specifier);
+      if (aliased !== void 0) {
+        if (aliased !== "" && isCodeFile(aliased)) push(aliased, hard);
+        continue;
+      }
+      const name = packageNameOf(specifier);
+      if (!PACKAGE_NAME.test(name)) continue;
+      const pkgDir = findPackageDir(root, file, name);
+      if (!pkgDir) continue;
+      if (pkgDir.split(import_node_path15.sep).includes("node_modules")) continue;
+      push(resolveWorkspaceExport(pkgDir, specifier, name), hard);
+    }
+    for (const literal of bundleEntryLiterals(source)) {
+      const target = probe((0, import_node_path15.resolve)((0, import_node_path15.dirname)(file), literal));
+      if (target && isCodeFile(target)) push(target);
+    }
+  }
+  const unresolved = [];
+  for (const worker of workers) {
+    const importer = archiveRelative(root, worker.file);
+    const generated = `generated worker entry for ${importer}`;
+    const wanted = new Set(GENERATED_WORKER_IMPORTS);
+    for (const spec of worker.specs) {
+      if (spec !== "") wanted.add(spec);
+    }
+    for (const specifier of wanted) {
+      const fromGenerated = isGeneratedWorkerImport(specifier);
+      const row = unresolvedWorkerSpecifier(
+        root,
+        worker.file,
+        specifier,
+        fromGenerated ? generated : importer
+      );
+      if (row) unresolved.push(row);
+    }
+  }
+  return dedupeTargets(unresolved);
+}
+function formatUnresolvedWorkerTargets(missing) {
+  const lines = missing.slice(0, MISSING_LIMIT).map((item) => `- ${formatWorkerTarget(item)}`);
+  if (missing.length > MISSING_LIMIT) {
+    lines.push(`- \u2026 ${missing.length - MISSING_LIMIT} more`);
+  }
+  return [
+    "Deploy validation failed at the bundle step.",
+    `A Worker bundle resolves these imports with export conditions ${WORKER_EXPORT_CONDITIONS.join(", ")}. The selected file is not in the archive.`,
+    ...lines,
+    "Alchemy's generated Worker entry imports @alchemy.run/cloudflare/Bridge, alchemy/Runtime, and effect/Effect. alchemy.new extracts the archive and does not install dependencies. The first matching export condition wins, so a later default file does not replace a missing worker file. Set validate: false to skip this check."
+  ].join("\n");
+}
+function unresolvedWorkerSpecifier(root, fromFile, specifier, importer) {
+  if (specifier === "" || isForeign(specifier)) return void 0;
+  if (specifier.startsWith(".") || specifier.startsWith("/")) return void 0;
+  const aliased = resolveAlias(root, fromFile, specifier);
+  if (aliased !== void 0) return void 0;
+  const name = packageNameOf(specifier);
+  if (!PACKAGE_NAME.test(name)) return void 0;
+  const pkgDir = findPackageDir(root, fromFile, name);
+  if (!pkgDir) return void 0;
+  const sub = specifier === name ? "." : `.${specifier.slice(name.length)}`;
+  const record = readJson((0, import_node_path15.join)(pkgDir, "package.json"));
+  if (!record) return { specifier, importer };
+  if (record.exports === void 0) {
+    const relativePath = sub === "." ? stringField(record, "module") ?? stringField(record, "main") ?? "index" : sub;
+    if (fileInArchive(root, pkgDir, relativePath)) return void 0;
+    return { specifier, importer, exportTarget: relativePath };
+  }
+  const picked = workerExportTarget(record.exports, sub);
+  if (picked.status === "path") {
+    if (fileInArchive(root, pkgDir, picked.relativePath)) return void 0;
+    return { specifier, importer, exportTarget: picked.relativePath };
+  }
+  return { specifier, importer };
+}
+function fileInArchive(root, pkgDir, relativePath) {
+  const found = probe((0, import_node_path15.resolve)(pkgDir, relativePath));
+  if (!found) return false;
+  try {
+    return insideRoot(root, (0, import_node_fs8.realpathSync)(found));
+  } catch {
+    return false;
+  }
+}
+function formatWorkerTarget(item) {
+  const where = item.exportTarget ? ` The worker export names "${item.exportTarget}", and that file is not in the archive.` : " The package export map does not name a file for the worker conditions.";
+  return `${item.importer} imports "${item.specifier}".${where}`;
+}
+function dedupeTargets(list) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of list) {
+    const key = `${item.importer}\0${item.specifier}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 function formatMissingImports(missing) {
   const lines = missing.slice(0, MISSING_LIMIT).map((item) => `- ${formatOne(item)}`);
@@ -51930,6 +52141,166 @@ function dedupeWarnings(list) {
   return out;
 }
 
+// src/deploy-check.ts
+var import_node_child_process = require("node:child_process");
+var import_promises7 = require("node:fs/promises");
+var import_node_os3 = require("node:os");
+var import_node_path16 = require("node:path");
+var PLAN_STAGE = "alchemy-new-validate";
+var SANDBOX_NODE_VERSION = "24.15.0";
+var PLAN_TIMEOUT_MS = 10 * 60 * 1e3;
+var OUTPUT_CAP = 24e3;
+var COLLECT_CAP = 256 * 1024;
+var CREDENTIAL_KEYS = [
+  "CLOUDFLARE_API_TOKEN",
+  "CLOUDFLARE_API_KEY",
+  "CLOUDFLARE_EMAIL",
+  "CLOUDFLARE_ACCOUNT_EMAIL",
+  "CLOUDFLARE_ACCOUNT_ID",
+  "WRANGLER_API_TOKEN",
+  "CF_API_TOKEN",
+  "CF_ACCOUNT_ID"
+];
+async function assertDeploy(input) {
+  const dir = await (0, import_promises7.mkdtemp)((0, import_node_path16.join)((0, import_node_os3.tmpdir)(), "alchemy-new-deploy-"));
+  try {
+    await So({ file: input.archivePath, cwd: dir, preservePaths: false, strict: true });
+    await (0, import_promises7.writeFile)((0, import_node_path16.join)(dir, MANIFEST_FILENAME), input.manifestBytes);
+    const missing = await findUnresolvedWorkerTargets(dir, input.entrypoint);
+    if (missing.length > 0) {
+      throw new ActionError(formatUnresolvedWorkerTargets(missing));
+    }
+    input.log.info(
+      `Deploy validation bundle step passed. Running node ${CLI_PATH} plan --stage ${PLAN_STAGE} ${input.entrypoint}. Node in the alchemy.new sandbox is ${SANDBOX_NODE_VERSION}. This command does not deploy.`
+    );
+    const plan = await runPlan(dir, input.entrypoint);
+    if (plan.warning) {
+      input.log.warn(plan.warning);
+      return;
+    }
+    input.log.info(
+      "Deploy validation passed. alchemy plan exited 0. No Cloudflare credential was used and nothing was deployed."
+    );
+  } finally {
+    await (0, import_promises7.rm)(dir, { recursive: true, force: true });
+  }
+}
+async function runPlan(cwd, entrypoint) {
+  const output = await spawnPlan(cwd, entrypoint);
+  if (output.code === 0) return {};
+  const text = redact(output.output);
+  if (!output.timedOut && isCredentialFailure(text)) {
+    return {
+      warning: [
+        "Deploy validation ran the bundle step. alchemy plan stopped, and its output names missing Cloudflare credentials.",
+        "The plan process did not receive Cloudflare credentials, did not deploy, and did not finish the full bundle graph.",
+        "The bundle step still resolves the generated Worker entry (@alchemy.run/cloudflare/Bridge, alchemy/Runtime, and effect/Effect) and each worker file's package imports.",
+        "Plan output:",
+        tail(text)
+      ].join("\n")
+    };
+  }
+  const moduleName = moduleFromPlan(text);
+  const lines = [
+    "Deploy validation failed at the plan step.",
+    `Command: node ${CLI_PATH} plan --stage ${PLAN_STAGE} ${entrypoint}`
+  ];
+  if (output.timedOut) lines.push("The command exceeded 10 minutes.");
+  if (moduleName) lines.push(`Module: ${moduleName}`);
+  lines.push(
+    "Plan output:",
+    tail(text),
+    "alchemy plan is deploy with dry-run set. It does not apply changes. alchemy.new does not install dependencies before deploy. Set validate: false to skip this check."
+  );
+  throw new ActionError(lines.join("\n"));
+}
+function spawnPlan(cwd, entrypoint) {
+  return new Promise((resolve4, reject) => {
+    let timedOut = false;
+    let settled = false;
+    const child = (0, import_node_child_process.spawn)(process.execPath, [CLI_PATH, "plan", "--stage", PLAN_STAGE, entrypoint], {
+      cwd,
+      env: planEnv(cwd),
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const stdout = child.stdout ? collectLimited(child.stdout) : Promise.resolve("");
+    const stderr = child.stderr ? collectLimited(child.stderr) : Promise.resolve("");
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, PLAN_TIMEOUT_MS);
+    child.on("error", (error2) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const message = error2 instanceof Error ? error2.message : String(error2);
+      reject(new ActionError(`Could not start alchemy plan (${message}).`));
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void Promise.all([stdout, stderr]).then(([out, err]) => {
+        resolve4({ code, output: `${out}
+${err}`.trim(), timedOut });
+      });
+    });
+  });
+}
+function planEnv(home) {
+  const env = {};
+  const blocked = new Set(CREDENTIAL_KEYS);
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === void 0 || blocked.has(key)) continue;
+    env[key] = value;
+  }
+  env.CI = "true";
+  env.HOME = home;
+  env.USERPROFILE = home;
+  env.XDG_CONFIG_HOME = (0, import_node_path16.join)(home, ".config");
+  return env;
+}
+function collectLimited(stream) {
+  return new Promise((resolve4, reject) => {
+    const chunks = [];
+    let size = 0;
+    stream.on("data", (chunk) => {
+      if (size >= COLLECT_CAP) return;
+      chunks.push(chunk);
+      size += chunk.length;
+    });
+    stream.on("end", () => resolve4(Buffer.concat(chunks).toString("utf8")));
+    stream.on("error", reject);
+  });
+}
+function isBundleFailure(output) {
+  return /BundleError|cannot be resolved|Could not resolve|UNRESOLVED_IMPORT|Cannot find module|Cannot find package/i.test(
+    output
+  );
+}
+function isCredentialFailure(output) {
+  if (isBundleFailure(output)) return false;
+  return /CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_API_KEY|credentials not found|Missing required credential|not authenticated/i.test(
+    output
+  );
+}
+function moduleFromPlan(output) {
+  const patterns = [
+    /imports "([^"]+)"/,
+    /Could not resolve ["']([^"']+)["']/,
+    /Cannot find (?:module|package) ['"]([^'"]+)['"]/
+  ];
+  for (const pattern of patterns) {
+    const name = output.match(pattern)?.[1];
+    if (name) return name;
+  }
+  return void 0;
+}
+function tail(output) {
+  if (output.length <= OUTPUT_CAP) return output;
+  return output.slice(output.length - OUTPUT_CAP);
+}
+
 // src/publish.ts
 function filesForArchive(files, manifestRelative) {
   return files.filter((file) => !omittedFromArchive(file, manifestRelative));
@@ -51939,10 +52310,10 @@ function omittedFromArchive(file, manifestRelative) {
   return manifestRelative !== void 0 && !manifestRelative.includes("/") && file === manifestRelative;
 }
 function resolveManifestFile(options) {
-  const packageDirectory = options.archive ? void 0 : (0, import_node_path16.resolve)(options.path ?? options.workspace ?? process.cwd());
-  const base = packageDirectory ?? (0, import_node_path16.resolve)(options.workspace ?? process.cwd());
-  if (!options.manifest) return (0, import_node_path16.join)(base, MANIFEST_FILENAME);
-  return (0, import_node_path16.isAbsolute)(options.manifest) ? options.manifest : (0, import_node_path16.resolve)(base, options.manifest);
+  const packageDirectory = options.archive ? void 0 : (0, import_node_path17.resolve)(options.path ?? options.workspace ?? process.cwd());
+  const base = packageDirectory ?? (0, import_node_path17.resolve)(options.workspace ?? process.cwd());
+  if (!options.manifest) return (0, import_node_path17.join)(base, MANIFEST_FILENAME);
+  return (0, import_node_path17.isAbsolute)(options.manifest) ? options.manifest : (0, import_node_path17.resolve)(base, options.manifest);
 }
 async function publish(options) {
   const log = options.log ?? silentLogger;
@@ -51956,7 +52327,7 @@ async function publish(options) {
   if (options.archive && options.path) {
     throw new ActionError("Pass either archive or path, not both.");
   }
-  const prepared = options.archive ? await preparePrebuilt((0, import_node_path16.resolve)(options.archive), log) : await prepareDirectory(options, log);
+  const prepared = options.archive ? await preparePrebuilt((0, import_node_path17.resolve)(options.archive), log) : await prepareDirectory(options, log);
   const sizeBytes = await fileSize(prepared.archivePath);
   assertArchiveSize(sizeBytes);
   if (sizeBytes > RECOMMENDED_ARCHIVE_BYTES) {
@@ -51976,6 +52347,19 @@ async function publish(options) {
     options.runtimeImportCheck ?? "error",
     log
   );
+  if (options.validateOnly && options.validate === false) {
+    throw new ActionError(
+      "validate-only runs the deploy check. Leave validate at its default, or set validate: true."
+    );
+  }
+  if (options.validate !== false) {
+    await assertDeploy({
+      archivePath: prepared.archivePath,
+      entrypoint: loaded.manifest.entrypoint,
+      manifestBytes: loaded.bytes,
+      log
+    });
+  }
   const pkg = resolvePackage({
     packageInput: options.packageInput,
     org: options.org,
@@ -52012,6 +52396,7 @@ async function publish(options) {
     url,
     registryUrl,
     dryRun: options.dryRun,
+    validateOnly: options.validateOnly === true,
     skipped: false,
     files,
     excluded: prepared.excluded,
@@ -52019,9 +52404,10 @@ async function publish(options) {
     overRecommended: sizeBytes > RECOMMENDED_ARCHIVE_BYTES,
     droppedTargetWarning: prepared.droppedTargetWarning
   });
-  if (options.dryRun) {
+  if (options.dryRun || options.validateOnly) {
     await options.writeSummary?.(markdown);
-    log.info("Dry run: archive was not uploaded.");
+    if (options.validateOnly) log.info("Validate only: the archive was not uploaded.");
+    else log.info("Dry run: archive was not uploaded.");
     return {
       org: pkg.org,
       project: pkg.project,
@@ -52117,7 +52503,7 @@ async function preparePrebuilt(archivePath, log) {
   return { archivePath, excluded: [], excludedCount: 0 };
 }
 async function prepareDirectory(options, log) {
-  const directory = (0, import_node_path16.resolve)(options.path ?? options.workspace ?? process.cwd());
+  const directory = (0, import_node_path17.resolve)(options.path ?? options.workspace ?? process.cwd());
   log.info(`Packing ${directory}.`);
   const manifestFile = resolveManifestFile(options);
   const loaded = await loadManifest(manifestFile);
@@ -52168,7 +52554,7 @@ ${lines.join("\n")}`);
 async function loadManifest(manifestPath) {
   let bytes;
   try {
-    bytes = await (0, import_promises7.readFile)(manifestPath);
+    bytes = await (0, import_promises8.readFile)(manifestPath);
   } catch (error2) {
     const code = nodeErrorCode(error2);
     if (code === "ENOENT") {
@@ -52190,8 +52576,8 @@ async function loadManifest(manifestPath) {
   };
 }
 function relativeInside(directory, filePath) {
-  const rel = (0, import_node_path16.relative)(directory, filePath);
-  if (rel === "" || rel.startsWith("..") || (0, import_node_path16.isAbsolute)(rel)) return void 0;
+  const rel = (0, import_node_path17.relative)(directory, filePath);
+  if (rel === "" || rel.startsWith("..") || (0, import_node_path17.isAbsolute)(rel)) return void 0;
   const normalized = normalizeRelPath(rel);
   if (!normalized) return void 0;
   return normalized;
@@ -52217,7 +52603,9 @@ async function run() {
       token,
       dryRun: getInput("dry-run"),
       onImmutable: getInput("on-immutable"),
-      runtimeImportCheck: getInput("runtime-import-check")
+      runtimeImportCheck: getInput("runtime-import-check"),
+      validate: getInput("validate"),
+      validateOnly: getInput("validate-only")
     });
     const gitRef = process.env.GITHUB_REF;
     const workspace = process.env.GITHUB_WORKSPACE;

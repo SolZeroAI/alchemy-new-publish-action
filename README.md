@@ -116,6 +116,8 @@ Paste an `anr_` token only. An `anu_` grant cannot be pasted into `token`. The a
 | `dry-run`              | `false`                                 | Validate and write the summary. Do not call the registry.                                                                  |
 | `on-immutable`         | `skip-if-digest-matches`                | Skip when the archive sha256 matches and the manifest sha256 matches if the version record has one. `fail` stops the run.  |
 | `runtime-import-check` | `error`                                 | `error` stops the run when a deploy-time import is not in the archive. `warn` logs it. `off` skips the check.              |
+| `validate`             | `true`                                  | Extract the archive, check Worker bundle imports, and run `alchemy plan`. `false` skips the check.                         |
+| `validate-only`        | `false`                                 | Run the deploy check and do not call the registry. No token and no Cloudflare credentials.                                 |
 
 `include` and `exclude` accept `#` comments on their own lines.
 
@@ -144,6 +146,7 @@ The action does not install or prune dependencies. It refuses to upload an archi
 - `deployment.entrypoint` present in the archive
 - `node_modules/alchemy/bin/cli.js` present as a file, or as a relative symlink to a path inside the package. A directory symlink at `node_modules/alchemy` does not count
 - every package imported at deploy time is in the archive (`runtime-import-check`, default `error`). The entrypoint, the modules it reaches (including workspace `infra/`), each Worker `main`, and a package's `vite.config.*` plus `src/` must resolve. A package only in `devDependencies` or root `overrides` fails. `import type` does not count. A dynamic import outside a Vite config is a warning. `warn` logs the missing packages and continues. `off` skips the check
+- the deploy check (`validate`, default `true`). It extracts that archive, resolves Worker bundle imports, and runs `alchemy plan`. See [Deploy validation](#deploy-validation)
 - no `.git` or `.alchemy`
 - no secret env file (`.env.example` and `.env.sample` may stay)
 - no `.npmrc`
@@ -201,7 +204,72 @@ with:
 
 ## Dry run
 
-`dry-run: true` packs, validates, hashes, prints the file list, and writes the job summary. It does not exchange a token or call the registry. `id-token: write` is not required.
+`dry-run: true` packs, runs the deploy check, hashes, prints the file list, and writes the job summary. It does not exchange a token or call the registry. `id-token: write` is not required.
+
+## Deploy validation
+
+The check runs before upload. It is on by default. `validate: false` skips it.
+
+alchemy.new does not install guest dependencies. The sandbox image is Node 24.15.0. nub 0.10.0 is installed on that image and is not on the deploy `PATH`. The runner streams the archive, checks the digest, extracts it with `tar -xzf` into `/workspace/project`, copies `alchemy.new.jsonc` into that directory, and runs:
+
+```text
+node node_modules/alchemy/bin/cli.js deploy <entrypoint> --stage <stage> --yes
+```
+
+This action builds that same archive, extracts it to an empty temporary directory, and does not install. It then runs two steps. A failure names the step and the module.
+
+1. **Bundle.** For each Effect worker in the deploy graph, resolve the imports Alchemy's generated worker entry writes (`@alchemy.run/cloudflare/Bridge`, `alchemy/Runtime`, `effect/Effect`) and that file's own package imports. Resolution uses the worker bundler's export conditions (`workerd`, `worker`, `module`, `browser`, `production`, `import`). Keys are read in the order the package writes them. The first match wins. A missing `src/Bridge.ts` fails when the `worker` condition names it, even if `lib/Bridge.js` is in the archive.
+2. **Plan.** Run `node node_modules/alchemy/bin/cli.js plan <entrypoint> --stage alchemy-new-validate`. `alchemy plan` is deploy with dry-run set. It does not apply changes. The command's environment has the Cloudflare credential variables removed, and `HOME` is the temporary directory, so `~/.alchemy` on the runner is not read.
+
+solzero/agent-board 0.1.1 published, then the deploy failed with a BundleError: `@alchemy.run/cloudflare/Bridge` could not be resolved. The publish workflow excluded `node_modules/**/*.ts` and kept only a few Bootstrap paths. The worker condition for that subpath is `src/Bridge.ts`, which the archive no longer had. The runtime-import check treats an installed package as a leaf, so it did not open that file. The bundle step does.
+
+`alchemy plan` can stop because a provider asks for Cloudflare credentials before rolldown finishes. When the output names missing credentials and does not name a bundle error, the action warns and continues. The bundle step has already run. That path does not cover a Vite production build, a live provider call, or an import the bundle step did not open. Run the job on `linux/amd64`. The sandbox is that platform, and native addons in the archive are built for it. The check uses the job's Node. Use Node 24 so it matches the sandbox.
+
+There is no separate `validate` action path. The JavaScript entry has to sit next to `action.yml`, and this bundle already accepts `validate-only`.
+
+### Validate only
+
+`validate-only: true` runs the same check and does not call the registry. It does not need `token` or `permissions: id-token: write`. Pass `version`, or set `source.version` in `alchemy.new.jsonc`. That version is not uploaded. It has to match `source.version` when the manifest sets one.
+
+```yaml
+name: Validate alchemy.new deploy
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Pack and validate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install and build
+        env:
+          NPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE: "false"
+        run: |
+          nub install --frozen-lockfile
+          nub run build
+          nub prune --prod
+
+      - name: Validate the archive
+        uses: SolZeroAI/alchemy-new-publish-action@v1
+        with:
+          validate-only: true
+          path: .
+          version: 1.2.3
+```
+
+Replace `1.2.3` with the version the release will publish. The step does not publish it.
 
 ## Registry calls
 
