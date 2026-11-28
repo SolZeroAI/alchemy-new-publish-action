@@ -11,6 +11,7 @@ import { parseJsonc } from "./jsonc.ts"
 import type { Logger } from "./log.ts"
 import { normalizeRelPath } from "./paths.ts"
 import { isRecord, isString, stringField, type JsonObject, type JsonValue } from "./record.ts"
+import { WORKER_EXPORT_CONDITIONS, workerExportTarget } from "./worker-exports.ts"
 
 export type RuntimeImportCheck = "error" | "warn" | "off"
 
@@ -187,6 +188,236 @@ export async function findMissingRuntimeImports(
   }
 
   return { missing: dedupe(missing), warnings: dedupeWarnings(warnings) }
+}
+
+export interface UnresolvedWorkerTarget {
+  readonly specifier: string
+  readonly importer: string
+  /** Package-relative path the worker conditions selected, when the map names one. */
+  readonly exportTarget?: string
+}
+
+/**
+ * Imports Alchemy's generated Worker entry always writes, from
+ * `makeEffectVirtualEntry` in `@alchemy.run/cloudflare` (`Workers/Sources/Rolldown.ts`).
+ * The bundler resolves them with the worker conditions, not Node's default conditions.
+ */
+const GENERATED_WORKER_IMPORTS = [
+  "@alchemy.run/cloudflare/Bridge",
+  "alchemy/Runtime",
+  "effect/Effect",
+] as const
+
+const EFFECT_STACK = /^(?:alchemy|@alchemy\.run\/cloudflare)(?:\/|$)/
+
+function isGeneratedWorkerImport(specifier: string): boolean {
+  for (const item of GENERATED_WORKER_IMPORTS) {
+    if (item === specifier) return true
+  }
+
+  return false
+}
+
+const WORKER_ENTRY = /\bWorker\s*(?:<|\()|\bmain\s*:\s*import\.meta\.url\b/
+
+/**
+ * Worker files in the deploy graph whose worker-condition imports do not
+ * land on a file in the archive. An installed package is not a leaf here:
+ * the bundle follows `exports` under the worker conditions.
+ */
+export async function findUnresolvedWorkerTargets(
+  rootDir: string,
+  entrypoint: string,
+): Promise<UnresolvedWorkerTarget[]> {
+  await init()
+  const root = realpathSync(rootDir)
+  const seen = new Set<string>()
+  const hardFiles = new Set<string>()
+  const vitePackages = new Set<string>()
+  const queue: string[] = []
+  const workers: Array<{ file: string; specs: string[] }> = []
+
+  const push = (file: string | undefined, hard = false) => {
+    if (!file || !insideRoot(root, file)) return
+
+    if (hard) hardFiles.add(file)
+
+    if (!seen.has(file)) queue.push(file)
+  }
+
+  push(probe(join(root, entrypoint)))
+
+  while (queue.length > 0) {
+    const file = queue.pop()
+
+    if (!file || seen.has(file)) continue
+    seen.add(file)
+    enqueueViteRoot(root, file, vitePackages, push)
+    const hard = hardFiles.has(file)
+    const label = archiveRelative(root, file)
+    const source = readFileSync(file, "utf8")
+    const inPackage = file.split(sep).includes("node_modules")
+    const specs = runtimeImports(file, source, label).map((item) => stripQuery(item.specifier))
+
+    if (!inPackage && WORKER_ENTRY.test(source) && specs.some((spec) => EFFECT_STACK.test(spec))) {
+      workers.push({ file, specs })
+    }
+
+    for (const specifier of specs) {
+      if (specifier === "" || isForeign(specifier)) continue
+
+      if (specifier.startsWith(".") || specifier.startsWith("/")) {
+        const target = probe(resolve(dirname(file), specifier))
+
+        if (target && isCodeFile(target)) push(target, hard)
+        continue
+      }
+
+      const aliased = resolveAlias(root, file, specifier)
+
+      if (aliased !== undefined) {
+        if (aliased !== "" && isCodeFile(aliased)) push(aliased, hard)
+        continue
+      }
+
+      const name = packageNameOf(specifier)
+
+      if (!PACKAGE_NAME.test(name)) continue
+      const pkgDir = findPackageDir(root, file, name)
+
+      if (!pkgDir) continue
+
+      if (pkgDir.split(sep).includes("node_modules")) continue
+      push(resolveWorkspaceExport(pkgDir, specifier, name), hard)
+    }
+
+    for (const literal of bundleEntryLiterals(source)) {
+      const target = probe(resolve(dirname(file), literal))
+
+      if (target && isCodeFile(target)) push(target)
+    }
+  }
+
+  const unresolved: UnresolvedWorkerTarget[] = []
+
+  for (const worker of workers) {
+    const importer = archiveRelative(root, worker.file)
+    const generated = `generated worker entry for ${importer}`
+    const wanted = new Set<string>(GENERATED_WORKER_IMPORTS)
+
+    for (const spec of worker.specs) {
+      if (spec !== "") wanted.add(spec)
+    }
+
+    for (const specifier of wanted) {
+      const fromGenerated = isGeneratedWorkerImport(specifier)
+
+      const row = unresolvedWorkerSpecifier(
+        root,
+        worker.file,
+        specifier,
+        fromGenerated ? generated : importer,
+      )
+
+      if (row) unresolved.push(row)
+    }
+  }
+
+  return dedupeTargets(unresolved)
+}
+
+export function formatUnresolvedWorkerTargets(missing: readonly UnresolvedWorkerTarget[]): string {
+  const lines = missing.slice(0, MISSING_LIMIT).map((item) => `- ${formatWorkerTarget(item)}`)
+
+  if (missing.length > MISSING_LIMIT) {
+    lines.push(`- … ${missing.length - MISSING_LIMIT} more`)
+  }
+
+  return [
+    "Deploy validation failed at the bundle step.",
+    `A Worker bundle resolves these imports with export conditions ${WORKER_EXPORT_CONDITIONS.join(", ")}. The selected file is not in the archive.`,
+    ...lines,
+    "Alchemy's generated Worker entry imports @alchemy.run/cloudflare/Bridge, alchemy/Runtime, and effect/Effect. alchemy.new extracts the archive and does not install dependencies. The first matching export condition wins, so a later default file does not replace a missing worker file. Set validate: false to skip this check.",
+  ].join("\n")
+}
+
+function unresolvedWorkerSpecifier(
+  root: string,
+  fromFile: string,
+  specifier: string,
+  importer: string,
+): UnresolvedWorkerTarget | undefined {
+  if (specifier === "" || isForeign(specifier)) return undefined
+
+  if (specifier.startsWith(".") || specifier.startsWith("/")) return undefined
+  const aliased = resolveAlias(root, fromFile, specifier)
+
+  if (aliased !== undefined) return undefined
+  const name = packageNameOf(specifier)
+
+  if (!PACKAGE_NAME.test(name)) return undefined
+  const pkgDir = findPackageDir(root, fromFile, name)
+
+  // A missing package is the runtime-import check. This check is the export target.
+  if (!pkgDir) return undefined
+  const sub = specifier === name ? "." : `.${specifier.slice(name.length)}`
+  const record = readJson(join(pkgDir, "package.json"))
+
+  if (!record) return { specifier, importer }
+
+  if (record.exports === undefined) {
+    const relativePath =
+      sub === "." ? (stringField(record, "module") ?? stringField(record, "main") ?? "index") : sub
+
+    if (fileInArchive(root, pkgDir, relativePath)) return undefined
+
+    return { specifier, importer, exportTarget: relativePath }
+  }
+
+  const picked = workerExportTarget(record.exports, sub)
+
+  if (picked.status === "path") {
+    if (fileInArchive(root, pkgDir, picked.relativePath)) return undefined
+
+    return { specifier, importer, exportTarget: picked.relativePath }
+  }
+
+  return { specifier, importer }
+}
+
+function fileInArchive(root: string, pkgDir: string, relativePath: string): boolean {
+  const found = probe(resolve(pkgDir, relativePath))
+
+  if (!found) return false
+
+  try {
+    return insideRoot(root, realpathSync(found))
+  } catch {
+    return false
+  }
+}
+
+function formatWorkerTarget(item: UnresolvedWorkerTarget): string {
+  const where = item.exportTarget
+    ? ` The worker export names "${item.exportTarget}", and that file is not in the archive.`
+    : " The package export map does not name a file for the worker conditions."
+
+  return `${item.importer} imports "${item.specifier}".${where}`
+}
+
+function dedupeTargets(list: readonly UnresolvedWorkerTarget[]): UnresolvedWorkerTarget[] {
+  const seen = new Set<string>()
+  const out: UnresolvedWorkerTarget[] = []
+
+  for (const item of list) {
+    const key = `${item.importer}\0${item.specifier}`
+
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(item)
+  }
+
+  return out
 }
 
 export function formatMissingImports(missing: readonly MissingImport[]): string {

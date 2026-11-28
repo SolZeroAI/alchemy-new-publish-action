@@ -12,6 +12,7 @@ interface SummaryInfo {
   url: string
   registryUrl: string
   dryRun: boolean
+  validateOnly?: boolean
   skipped: boolean
   files: string[]
   excluded: string[]
@@ -48,11 +49,13 @@ function listBlock(title: string, paths: string[], total: number): string {
 }
 
 export function renderSummary(info: SummaryInfo): string {
-  const result = info.dryRun
-    ? "Dry run. Nothing was uploaded."
-    : info.skipped
-      ? "The publish was skipped. This version is already published with the same digests."
-      : "Published."
+  const result = info.validateOnly
+    ? "Validate only. The deploy check passed. Nothing was uploaded."
+    : info.dryRun
+      ? "Dry run. Nothing was uploaded."
+      : info.skipped
+        ? "The publish was skipped. This version is already published with the same digests."
+        : "Published."
 
   const lines = [
     "## alchemy.new publish",

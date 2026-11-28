@@ -12,6 +12,8 @@ describe("parseActionInputs", () => {
     assert.equal(inputs.defaultExcludes, true)
     assert.equal(inputs.onImmutable, "skip-if-digest-matches")
     assert.equal(inputs.runtimeImportCheck, "error")
+    assert.equal(inputs.validate, true)
+    assert.equal(inputs.validateOnly, false)
     assert.equal(inputs.token, undefined)
   })
 
@@ -60,5 +62,12 @@ describe("parseActionInputs", () => {
     assert.equal(parseActionInputs({ runtimeImportCheck: "off" }).runtimeImportCheck, "off")
     assert.equal(parseActionInputs({ runtimeImportCheck: "  " }).runtimeImportCheck, "error")
     assert.throws(() => parseActionInputs({ runtimeImportCheck: "strict" }), /runtime-import-check/)
+  })
+
+  it("rejects validate-only when validate is false", () => {
+    assert.throws(
+      () => parseActionInputs({ validate: "false", validateOnly: "true" }),
+      /validate-only/,
+    )
   })
 })

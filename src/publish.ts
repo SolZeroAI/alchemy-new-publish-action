@@ -41,6 +41,7 @@ import { uploadArchive, type OnImmutable } from "./upload.ts"
 import { deployUrl, renderSummary } from "./summary.ts"
 import type { Sleep } from "./retry.ts"
 import { assertRuntimeImports, type RuntimeImportCheck } from "./runtime-imports.ts"
+import { assertDeploy } from "./deploy-check.ts"
 
 interface PublishOptions {
   packageInput?: string
@@ -59,6 +60,10 @@ interface PublishOptions {
   onImmutable: OnImmutable
   /** Missing deploy-time imports. Default error. off skips the check. */
   runtimeImportCheck?: RuntimeImportCheck
+  /** Extract the archive and run the deploy check before upload. Default true. */
+  validate?: boolean
+  /** Run the deploy check and do not call the registry. */
+  validateOnly?: boolean
   gitRef?: string
   workspace?: string
   client?: RegistryClient
@@ -169,6 +174,21 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
     log,
   )
 
+  if (options.validateOnly && options.validate === false) {
+    throw new ActionError(
+      "validate-only runs the deploy check. Leave validate at its default, or set validate: true.",
+    )
+  }
+
+  if (options.validate !== false) {
+    await assertDeploy({
+      archivePath: prepared.archivePath,
+      entrypoint: loaded.manifest.entrypoint,
+      manifestBytes: loaded.bytes,
+      log,
+    })
+  }
+
   const pkg = resolvePackage({
     packageInput: options.packageInput,
     org: options.org,
@@ -213,6 +233,7 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
     url,
     registryUrl,
     dryRun: options.dryRun,
+    validateOnly: options.validateOnly === true,
     skipped: false,
     files,
     excluded: prepared.excluded,
@@ -221,9 +242,11 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
     droppedTargetWarning: prepared.droppedTargetWarning,
   })
 
-  if (options.dryRun) {
+  if (options.dryRun || options.validateOnly) {
     await options.writeSummary?.(markdown)
-    log.info("Dry run: archive was not uploaded.")
+
+    if (options.validateOnly) log.info("Validate only: the archive was not uploaded.")
+    else log.info("Dry run: archive was not uploaded.")
 
     return {
       org: pkg.org,
