@@ -1,3 +1,13 @@
+## alchemy-new-publish-action@1.3.0
+
+### What changed
+
+The default registry origin is https://alchemy.new. The web host routes `/v1/*` to the API Worker, which has no hostname of its own. Pre is https://pre.alchemy.new. Set `registry-url` to publish there. The OIDC audience stays `https://alchemy.new/registry/publish`.
+
+### What changed
+
+Publish runs a deploy check first. It is on by default. The check extracts the archive that would be uploaded, resolves Worker bundle imports (including `@alchemy.run/cloudflare/Bridge`), and runs `alchemy plan` without Cloudflare credentials and without deploying. `validate: false` skips the check. `validate-only: true` runs the check and does not call the registry, so a pull request can use it without a token.
+
 ## alchemy-new-publish-action@1.2.0
 
 ### What changed
