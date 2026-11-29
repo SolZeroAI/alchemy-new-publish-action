@@ -19,10 +19,6 @@ This repository is the GitHub Action `alchemy-new-publish-action`. It packs a re
 - Renovate opens dependency updates with the shared `SolZeroAI/renovate-config` preset. Do not add Dependabot version updates.
 - Skills live in `.agents/skills`. `.claude/skills` links to them, and `skills-lock.json` records their sources.
 
-## Deploy validation
-
-Package authors run this action on a pull request with `validate-only: true`. The job needs `contents: read` only. It does not need a registry token or Cloudflare credentials. Pack on `ubuntu-24.04` (linux/amd64) with Node 24, the same way the release job packs. The README section "Deploy validation" has a workflow to copy. The publish job leaves `validate` at the default `true`.
-
 ## Pull requests
 
 - Open a pull request as a draft. Keep the pull request in draft while you work.
