@@ -56,14 +56,6 @@ inputs:
     description: "error (default) stops the run when the archive imports a package that is not installed where Node looks. warn logs those packages and continues. off skips the check. alchemy.new installs nothing, so a deploy-time import that release CI pruned out of devDependencies fails the deploy."
     required: false
     default: error
-  validate:
-    description: "true (default) extracts the archive that would be uploaded, checks Worker bundle imports, and runs alchemy plan. plan is deploy with dry-run set. It does not deploy and it does not receive Cloudflare credentials. false skips the check. alchemy.new does not install dependencies before deploy."
-    required: false
-    default: "true"
-  validate-only:
-    description: "true packs the archive, runs the deploy check, and does not call the registry. No token and no Cloudflare credentials are required. false (default) publishes after the check when dry-run is also false."
-    required: false
-    default: "false"
 outputs:
   version:
     description: Published version, without a leading v.
