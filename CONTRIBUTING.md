@@ -2,7 +2,7 @@
 
 This repository is a JavaScript action. The runner starts `dist/index.cjs` with Node 24. Source lives in `src/` and is bundled with esbuild as CommonJS, because `@actions/core` loads Node builtins through `require`. The package itself is ESM so tests can import `src/` directly. The `.cjs` extension keeps the bundle CommonJS.
 
-Local development and CI use Node `24.15.0` (`engines` is `>=24.15.0 <25`). The action runtime stays `node24`. The package manager is nub `0.11.1` (`packageManager` and `devEngines.packageManager`).
+Local development and CI use Node `24.15.0` (`engines` is `>=24.15.0 <25`). The action runtime stays `node24`. The package manager is nub `0.11.2` (`packageManager` and `devEngines.packageManager`).
 
 ```sh
 nub install --frozen-lockfile
@@ -16,7 +16,7 @@ nub scripts/pack-large.mjs
 
 `nub run check` typechecks with `tsrs --noEmit`, runs oxlint, checks formatting with oxfmt, runs the unit tests, and builds `dist/index.cjs`. Commit `dist/index.cjs` with the source change. CI rejects a pull request whose bundle does not match `nub run build`.
 
-`nub.lock` is the lockfile. Do not add `package-lock.json`; nub stays in npm mode while that file exists. Do not add ESLint, Prettier, Biome, or dprint. Lint and format are oxlint `1.94.0` and oxfmt `0.79.0`. `oxlint.config.ts` extends `recommended` from `oxlint-plugin-solzero`. That config loads anti-slop from the plugin, enables every anti-slop rule as an error, and enables `oxc/no-accumulating-spread`. A plugin update that adds an anti-slop rule enables it here too. `no-runtime-typeof` allows `typeof` only inside a type predicate (`allowInTypeGuards`). This package has no Effect code, so the config does not call `effectRules()`. The shared config still enables the anti-slop Effect rules.
+`nub.lock` is the lockfile. Do not add `package-lock.json`; nub stays in npm mode while that file exists. Do not add ESLint, Prettier, Biome, or dprint. Lint and format are oxlint `1.96.0` and oxfmt `0.81.0`. `oxlint.config.ts` extends `recommended` from `oxlint-plugin-solzero`. That config loads anti-slop from the plugin, enables every anti-slop rule as an error, and enables `oxc/no-accumulating-spread`. A plugin update that adds an anti-slop rule enables it here too. `no-runtime-typeof` allows `typeof` only inside a type predicate (`allowInTypeGuards`). This package has no Effect code, so the config does not call `effectRules()`. The shared config still enables the anti-slop Effect rules.
 
 ## Why this is a JavaScript action
 
