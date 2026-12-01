@@ -1,6 +1,6 @@
 {
   // Fixture manifest. Comments and the trailing comma are intentional.
-  "$schema": "https://alchemy.new/schema/v1/project.json",
+  "$schema": "https://alchemy.new/schema/project.json",
   "schemaVersion": 1,
   "id": "example-stack",
   "name": "Example Stack",
