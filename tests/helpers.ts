@@ -19,7 +19,7 @@ export function manifestText(options?: {
 
   return `{
   // ready for alchemy.new
-  "$schema": "https://alchemy.new/schema/v1/project.json",
+  "$schema": "https://alchemy.new/schema/project.json",
   "schemaVersion": 1,
   "id": "example-stack",
   "name": "Example Stack",

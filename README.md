@@ -228,14 +228,14 @@ The OpenAPI document fetched while this action was written does not list `/v1/oi
 Other readings, where the contract was loose:
 
 - The version lookup response body is not specified. The action treats a 200 as the same version record that complete returns, including `sha256`, `manifestSha256`, and `yanked`. A record without a sha256 cannot be skipped. A record without `manifestSha256` can be skipped when the archive sha256 matches, because that digest is not there to compare. A record that includes a different manifest sha256 cannot be skipped.
-- Schema version is 1. There is no schema v2. The attached project schema's `source` list names GitHub releases and npm only, while the registry API requires `source.kind` of `registry` for this publish. The publisher skill's compatibility note still says to use schema version 2 and that version 1 is retired. This action follows the registry API: schema version 1 and a registry source. It does not require a particular `$schema` URL. The skill uses `https://alchemy.new/schema/project.json`. The schema document's id is `https://alchemy.new/schema/v1/project.json`.
+- Schema version is 1. The live schema is `https://alchemy.new/schema/project.json`, and that same document is served at `https://alchemy.new/schema/v1/project.json`. Its `$id` is `https://alchemy.new/schema/project.json`. `schemaVersion` accepts 1, and `source.kind` accepts `registry`. The publisher skill sets `schemaVersion` to 1 and `$schema` to `https://alchemy.new/schema/project.json`. This action requires schema version 1 and `source.kind` `registry`. It accepts any `$schema` string.
 - `immutable_version` is specified as the result of publishing an existing version, not which call returns it. The action handles it on the version lookup, on start, and on complete.
 - There is no list-parts call. A dropped connection retries the current part, then aborts the upload. A later job starts a new upload.
 - The exchange example sends the GitHub JWT in the JSON body. The action does not also send it as `Authorization`, because that header is an `anr_` or `anu_` credential.
 - Part bodies are slices of the gzip file, so the part `Content-Type` is `application/octet-stream`. The contract allows that or `application/gzip`. The stored object is `application/gzip`.
 - "Private key names" is not an exhaustive list. The action rejects `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `*.key`, `*.p12`, `*.pfx`, and `*.p8` everywhere, plus `*.pem` outside `node_modules`. It also rejects `.netrc`, `.envrc`, and `*.env`. `.env.example` and `.env.sample` are the only env-file exceptions.
 - `source.version` is optional. When it is set, it must be the version being published. A mismatch fails before upload, because a published version cannot be replaced.
-- One-click parameter checks belong to listing review, not to this upload.
+- The registry checks the one-click rule when it stores the manifest. This action checks the fields the runner needs and leaves that rule to the registry. A listing submission is a separate request.
 
 ## Development
 
