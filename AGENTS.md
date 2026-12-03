@@ -23,5 +23,5 @@ This repository is the GitHub Action `alchemy-new-publish-action`. It packs a re
 
 - Open a pull request as a draft. Keep the pull request in draft while you work.
 - GitHub Actions does not run on a draft pull request. A draft reports the checks as skipped.
-- Before each push, run lint, typecheck, and tests on your machine with `nub run check`. Run `actionlint` when it is available.
+- Before each push, run lint, typecheck, and tests on your machine with `nub run check`. Typecheck is `tsrs --noEmit` with tsrs `7.1.0-beta.tsrs7`. Run `actionlint` when it is available.
 - When the work is done, mark the pull request ready for review. Do not leave a finished pull request in draft. Full CI runs when the pull request is ready.
