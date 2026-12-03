@@ -1,14 +1,10 @@
 core:changelogs:
-  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: patch\n---\n\n## What changed\n\nThe default registry origin is https://alchemy.new. The web host routes `/v1/*` to the API Worker, which has no hostname of its own. Pre is https://pre.alchemy.new. Set `registry-url` to publish there. The OIDC audience stays `https://alchemy.new/registry/publish`.\n"
-    filename: 2026-11-27-registry-origin.md
-    v: 0.0.0
-  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: minor\n---\n\n## What changed\n\nPublish runs a deploy check first. It is on by default. The check extracts the archive that would be uploaded, resolves Worker bundle imports (including `@alchemy.run/cloudflare/Bridge`), and runs `alchemy plan` without Cloudflare credentials and without deploying. `validate: false` skips the check. `validate-only: true` runs the check and does not call the registry, so a pull request can use it without a token.\n"
-    filename: 2026-11-28-deploy-validation.md
+  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: minor\n---\n\n## What changed\n\nThe deploy check is removed. The `validate` and `validate-only` inputs are removed. Publish packs the archive, then uploads it. A workflow that still passes `validate` or `validate-only` gets a GitHub \"unexpected input\" warning.\n"
+    filename: 2026-11-29-remove-deploy-check.md
     v: 0.0.0
 core:packages:
   - changelogIds:
-      - 2026-11-27-registry-origin.md
-      - 2026-11-28-deploy-validation.md
+      - 2026-11-29-remove-deploy-check.md
     id: npm:alchemy-new-publish-action
     updated: true
 npm:packages:
