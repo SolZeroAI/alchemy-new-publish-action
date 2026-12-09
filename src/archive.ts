@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 import { createReadStream, createWriteStream, type Stats } from "node:fs"
-import { lstat, mkdir, mkdtemp, open, readlink, rm, stat, symlink } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, open, readlink, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Gzip } from "minizlib"
-import { list, WriteEntry, type ReadEntry } from "tar"
+import { pipeline } from "node:stream/promises"
+import { create, list, WriteEntry, type ReadEntry } from "tar"
 import { formatBytes } from "./bytes.ts"
 import { MAX_ARCHIVE_BYTES } from "./constants.ts"
 import { ActionError, nodeErrorCode } from "./errors.ts"
@@ -80,7 +80,7 @@ export async function listArchive(archivePath: string): Promise<ArchiveEntry[]> 
   await list({
     file: archivePath,
     strict: true,
-    onReadEntry(entry) {
+    onEntry(entry) {
       const path = normalizeRelPath(entry.path)
 
       const packed: ArchiveEntry = {
@@ -100,8 +100,8 @@ export async function listArchive(archivePath: string): Promise<ArchiveEntry[]> 
 /** One file is read at a time, in chunks, so a large tree does not sit in memory. */
 const PACK_READ_BYTES = 256 * 1024
 
-/** Two 512-byte blocks of zeros. A tar archive ends with them. */
-const TAR_EOF = Buffer.alloc(1024)
+/** The mode of a symlink that the pack writes from `links`, as `lstat` gives it. */
+const LINK_MODE = 0o777
 
 interface PackOptions {
   /** Compressed size limit. Packing stops once the gzip exceeds this. */
@@ -114,13 +114,13 @@ interface PackOptions {
   links?: ReadonlyMap<string, string>
 }
 
-interface PlannedEntry {
-  relativePath: string
-  sourcePath: string
-  archiveLink?: string
-  /** Write a temporary symlink instead of the filesystem node. */
-  materialize: boolean
-}
+/**
+ * A path that the pack reads from the package root, or a symlink entry that
+ * it writes from memory. `archiveLink` replaces the link text on disk.
+ */
+type PlannedEntry =
+  | { kind: "path"; relativePath: string; archiveLink?: string }
+  | { kind: "link"; relativePath: string; archiveLink: string }
 
 /**
  * Read each symlink's text and reject every target that leaves the package
@@ -153,12 +153,7 @@ async function planPackEntries(
         continue
       }
 
-      planned.push({
-        relativePath,
-        sourcePath: join(root, relativePath),
-        archiveLink: preset,
-        materialize: true,
-      })
+      planned.push({ kind: "link", relativePath, archiveLink: preset })
       continue
     }
 
@@ -221,10 +216,7 @@ async function inspectPackedPath(root: string, relativePath: string): Promise<Pa
   }
 
   if (!info.isSymbolicLink()) {
-    return {
-      kind: "file",
-      entry: { relativePath, sourcePath: absolute, materialize: false },
-    }
+    return { kind: "file", entry: { kind: "path", relativePath } }
   }
 
   const target = await readlink(absolute)
@@ -249,12 +241,7 @@ async function inspectPackedPath(root: string, relativePath: string): Promise<Pa
 
   return {
     kind: "file",
-    entry: {
-      relativePath,
-      sourcePath: absolute,
-      archiveLink: archiveTarget,
-      materialize: false,
-    },
+    entry: { kind: "path", relativePath, archiveLink: archiveTarget },
   }
 }
 
@@ -284,207 +271,73 @@ export async function packFiles(
   const planned = await planPackEntries(root, files, options.links)
   const maxBytes = options.maxBytes ?? MAX_ARCHIVE_BYTES
   await mkdir(dirname(destination), { recursive: true })
-  let scratch: string | undefined
-  let scratchCount = 0
+  const archiveLinks = new Map<string, string>()
+  const inputs: Array<string | WriteEntry> = []
 
-  const materializeLink = async (linkTarget: string): Promise<string> => {
-    scratch ??= await mkdtemp(join(dirname(destination), "alchemy-links-"))
-    const source = join(scratch, String(scratchCount))
-    scratchCount += 1
-    await symlink(linkTarget, source)
-
-    return source
-  }
-
-  const gzip = new Gzip({ portable: true })
-  const output = createWriteStream(destination)
-  const linkCache = new Map<`${number}:${number}`, string>()
-  const statCache = new Map<string, Stats>()
-  let written = 0
-  let failed: Error | undefined
-
-  const fail = (cause: unknown): Error => {
-    if (!failed) {
-      failed = cause instanceof Error ? cause : new Error(String(cause))
-      // Destroy on a later turn. gzip.destroy() inside a gzip write callback
-      // re-enters zlib and the pack never settles.
-      queueMicrotask(() => {
-        gzip.destroy()
-        output.destroy()
-      })
-    }
-
-    return failed
-  }
-
-  gzip.on("data", (chunk: Buffer) => {
-    if (failed) return
-    written += chunk.length
-
-    if (written > maxBytes) {
-      fail(
-        new ActionError(
-          `Archive exceeded the ${formatBytes(maxBytes)} size cap while packing (${written} bytes written).`,
-        ),
+  for (const item of planned) {
+    if (item.kind === "link") {
+      inputs.push(
+        new WriteEntry({
+          path: item.relativePath,
+          type: "SymbolicLink",
+          linkpath: item.archiveLink,
+          mode: LINK_MODE,
+          mtime: new Date(),
+        }),
       )
-
-      return
+      continue
     }
 
-    if (!output.write(chunk)) gzip.pause()
-  })
-  output.on("drain", () => {
-    if (!failed) gzip.resume()
-  })
-  gzip.on("end", () => {
-    output.end()
-  })
-  gzip.on("error", (cause: unknown) => fail(cause))
-  output.on("error", (cause: unknown) => fail(cause))
-
-  // Resolve on close. Errors are stored on `failed` so this promise cannot reject
-  // before the pack loop awaits it.
-  const closed = new Promise<void>((resolve) => {
-    output.once("close", () => resolve())
-  })
-
-  try {
-    try {
-      for (const item of planned) {
-        if (failed) throw failed
-        let source = item.sourcePath
-
-        if (item.materialize) {
-          if (item.archiveLink === undefined) {
-            throw new ActionError(`Internal error: missing link text for ${item.relativePath}.`)
-          }
-
-          source = await materializeLink(item.archiveLink)
-        }
-
-        await writePackedEntry(
-          gzip,
-          root,
-          item.relativePath,
-          linkCache,
-          statCache,
-          () => failed,
-          source,
-          item.archiveLink,
-        )
-      }
-
-      if (failed) throw failed
-      gzip.end(TAR_EOF)
-      await closed
-
-      if (failed) throw failed
-    } catch (error) {
-      const cause = fail(error)
-      await closed
-      await rm(destination, { force: true })
-      throw cause
-    }
-  } finally {
-    if (scratch) await rm(scratch, { recursive: true, force: true })
+    if (item.archiveLink !== undefined) archiveLinks.set(item.relativePath, item.archiveLink)
+    inputs.push(item.relativePath)
   }
-}
 
-function writePackedEntry(
-  gzip: Gzip,
-  root: string,
-  relativePath: string,
-  linkCache: Map<`${number}:${number}`, string>,
-  statCache: Map<string, Stats>,
-  getFailure: () => Error | undefined,
-  sourcePath: string,
-  archiveLink?: string,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const existing = getFailure()
-
-    if (existing) {
-      reject(existing)
-
-      return
-    }
-
-    const entry = new WriteEntry(relativePath, {
+  // tar reads one path at a time, on demand, and writes a file of more than
+  // PACK_READ_BYTES in chunks. Hardlinks to a file already in the archive are
+  // written as Link entries.
+  const archive = create(
+    {
       cwd: root,
-      absolute: sourcePath,
+      gzip: true,
       portable: true,
       strict: true,
-      linkCache,
-      statCache,
+      noDirRecurse: true,
+      jobs: 1,
       maxReadSize: PACK_READ_BYTES,
-      onWriteEntry(packed) {
-        if (archiveLink !== undefined && packed.type === "SymbolicLink") {
-          packed.linkpath = archiveLink
+      onWriteEntry(entry) {
+        if (entry.type !== "SymbolicLink") return
+        const link = archiveLinks.get(entry.path)
+
+        if (link !== undefined) entry.linkpath = link
+      },
+    },
+    inputs,
+  )
+
+  let written = 0
+
+  try {
+    await pipeline(
+      archive,
+      async function* capSize(chunks: AsyncIterable<Uint8Array>) {
+        for await (const chunk of chunks) {
+          written += chunk.length
+
+          if (written > maxBytes) {
+            throw new ActionError(
+              `Archive exceeded the ${formatBytes(maxBytes)} size cap while packing (${written} bytes written).`,
+            )
+          }
+
+          yield chunk
         }
       },
-    })
-
-    let settled = false
-
-    const settle = (error?: Error) => {
-      if (settled) return
-      settled = true
-      gzip.off("error", onGzipError)
-
-      if (error) reject(error)
-      else resolve()
-    }
-
-    const onGzipError = () => {
-      const failure = getFailure()
-      settle(failure ?? new ActionError(`Stopped packing at ${relativePath}.`))
-    }
-
-    gzip.on("error", onGzipError)
-    entry.on("error", (cause: unknown) => {
-      settle(cause instanceof Error ? cause : new Error(String(cause)))
-    })
-    entry.on("end", () => settle())
-    entry.on("data", (chunk: Buffer) => {
-      if (settled) return
-      const failure = getFailure()
-
-      if (failure) {
-        settle(failure)
-
-        return
-      }
-
-      let accepted = true
-
-      try {
-        accepted = gzip.write(chunk)
-      } catch (error) {
-        settle(error instanceof Error ? error : new Error(String(error)))
-
-        return
-      }
-
-      const blocked = getFailure()
-
-      if (blocked) {
-        settle(blocked)
-
-        return
-      }
-
-      if (!accepted) {
-        entry.pause()
-        gzip.once("drain", () => {
-          if (settled) return
-          const later = getFailure()
-
-          if (later) settle(later)
-          else entry.resume()
-        })
-      }
-    })
-  })
+      createWriteStream(destination),
+    )
+  } catch (error) {
+    await rm(destination, { force: true })
+    throw error
+  }
 }
 
 export async function tempArchivePath(): Promise<string> {
