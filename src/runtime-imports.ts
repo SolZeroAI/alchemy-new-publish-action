@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { init, parse, type Import } from "es-module-lexer"
 import { transform } from "sucrase"
-import { x as extractArchive } from "tar"
+import { extract } from "tar"
 import { ActionError } from "./errors.ts"
 import { parseJsonc } from "./jsonc.ts"
 import type { Logger } from "./log.ts"
@@ -88,7 +88,7 @@ export async function assertRuntimeImports(
   const dir = await mkdtemp(join(tmpdir(), "alchemy-new-imports-"))
 
   try {
-    await extractArchive({ file: archivePath, cwd: dir, preservePaths: false, strict: true })
+    await extract({ file: archivePath, cwd: dir, preservePaths: false, strict: true })
     const { missing, warnings } = await findMissingRuntimeImports(dir, entrypoint)
 
     for (const warning of warnings) log.warn(warning)
