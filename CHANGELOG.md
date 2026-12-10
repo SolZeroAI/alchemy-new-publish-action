@@ -1,3 +1,15 @@
+## alchemy-new-publish-action@1.4.0
+
+### What changed
+
+The deploy check is removed. The `validate` and `validate-only` inputs are removed. Publish packs the archive, then uploads it. A workflow that still passes `validate` or `validate-only` gets a GitHub "unexpected input" warning.
+
+### What changed
+
+The action uses `tar` 8.1.5. Version 8 fixes the symlink containment and extraction hang advisories that 7.5.24 does not (GHSA-3wwj-8j6r-q339, GHSA-4pf9-5fpx-xmr6, GHSA-6wwr-g865-f46r, GHSA-gvrf-jx37-rjv5, GHSA-hqgx-p3r3-2cfg, GHSA-98v3-7xjr-fg83, GHSA-25mm-r35j-6hgm). The archive that the action packs has the same entries, headers, and links as before.
+
+A prebuilt `archive` is now read the way GNU tar, bsdtar, and Python read it. The first zero block ends the archive, so entries after a lone zero block, as in two archives joined end to end, are not listed or checked. A header that other tar programs read differently stops the publish with `TAR_BAD_ARCHIVE`.
+
 ## alchemy-new-publish-action@1.3.0
 
 ### What changed

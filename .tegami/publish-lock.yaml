@@ -1,14 +1,14 @@
 core:changelogs:
-  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: patch\n---\n\n## What changed\n\nThe default registry origin is https://alchemy.new. The web host routes `/v1/*` to the API Worker, which has no hostname of its own. Pre is https://pre.alchemy.new. Set `registry-url` to publish there. The OIDC audience stays `https://alchemy.new/registry/publish`.\n"
-    filename: 2026-11-27-registry-origin.md
+  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: minor\n---\n\n## What changed\n\nThe deploy check is removed. The `validate` and `validate-only` inputs are removed. Publish packs the archive, then uploads it. A workflow that still passes `validate` or `validate-only` gets a GitHub \"unexpected input\" warning.\n"
+    filename: 2026-11-29-remove-deploy-check.md
     v: 0.0.0
-  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: minor\n---\n\n## What changed\n\nPublish runs a deploy check first. It is on by default. The check extracts the archive that would be uploaded, resolves Worker bundle imports (including `@alchemy.run/cloudflare/Bridge`), and runs `alchemy plan` without Cloudflare credentials and without deploying. `validate: false` skips the check. `validate-only: true` runs the check and does not call the registry, so a pull request can use it without a token.\n"
-    filename: 2026-11-28-deploy-validation.md
+  - content: "---\npackages:\n  npm:alchemy-new-publish-action:\n    type: patch\n---\n\n## What changed\n\nThe action uses `tar` 8.1.5. Version 8 fixes the symlink containment and extraction hang advisories that 7.5.24 does not (GHSA-3wwj-8j6r-q339, GHSA-4pf9-5fpx-xmr6, GHSA-6wwr-g865-f46r, GHSA-gvrf-jx37-rjv5, GHSA-hqgx-p3r3-2cfg, GHSA-98v3-7xjr-fg83, GHSA-25mm-r35j-6hgm). The archive that the action packs has the same entries, headers, and links as before.\n\nA prebuilt `archive` is now read the way GNU tar, bsdtar, and Python read it. The first zero block ends the archive, so entries after a lone zero block, as in two archives joined end to end, are not listed or checked. A header that other tar programs read differently stops the publish with `TAR_BAD_ARCHIVE`.\n"
+    filename: 2026-12-09-tar-8.md
     v: 0.0.0
 core:packages:
   - changelogIds:
-      - 2026-11-27-registry-origin.md
-      - 2026-11-28-deploy-validation.md
+      - 2026-11-29-remove-deploy-check.md
+      - 2026-12-09-tar-8.md
     id: npm:alchemy-new-publish-action
     updated: true
 npm:packages:
