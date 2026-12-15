@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from "node:path"
 import { relative as posixRelative } from "node:path/posix"
-import { normalizeRelPath, resolvedSymlink, symlinkResolvesInside } from "./paths.ts"
+import { normalizeRelPath, resolvedSymlink } from "./paths.ts"
 import { hardRejectReason } from "./rules.ts"
 
 /** Link text stored in the archive for a file that lives at `toFile`. */
@@ -49,7 +49,7 @@ export function symlinkArchiveTarget(
   target: string,
 ): string | null {
   if (!isAbsoluteLinkTarget(target)) {
-    return symlinkResolvesInside(relativePath, target) ? target : null
+    return resolvedSymlink(relativePath, target) !== null ? target : null
   }
 
   return absoluteSymlinkArchiveTarget(root, relativePath, target)
@@ -73,8 +73,9 @@ function absoluteSymlinkArchiveTarget(
   const link = posixRelative(dir, packageRelative === "" ? "." : packageRelative)
   const archiveTarget = link === "" ? "." : link
 
-  if (!symlinkResolvesInside(relativePath, archiveTarget)) return null
   const resolved = resolvedSymlink(relativePath, archiveTarget)
+
+  if (resolved === null) return null
 
   if (packageRelative === "") {
     if (resolved !== "") return null
@@ -135,10 +136,6 @@ export function formatOutsideSymlinkFailure(links: readonly OutsideSymlink[]): s
  * a prebuilt archive must already store a relative target.
  */
 export function symlinkProblem(fromPath: string, target: string): string | undefined {
-  if (!symlinkResolvesInside(fromPath, target)) {
-    return `symlink ${fromPath} points outside the package root (${target})`
-  }
-
   const resolved = resolvedSymlink(fromPath, target)
 
   if (!resolved) {

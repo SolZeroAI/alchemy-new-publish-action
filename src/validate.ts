@@ -5,7 +5,7 @@ import type { Manifest } from "./manifest.ts"
 import { memberMap, pathExists, type ArchiveEntry } from "./archive.ts"
 import { symlinkProblem } from "./links.ts"
 import { hardRejectReason } from "./rules.ts"
-import { normalizeRelPath, resolvedSymlink, symlinkResolvesInside } from "./paths.ts"
+import { normalizeRelPath, resolvedSymlink } from "./paths.ts"
 import { formatBytes } from "./bytes.ts"
 
 export function assertArchiveSize(sizeBytes: number, cap = MAX_ARCHIVE_BYTES): void {
@@ -38,17 +38,15 @@ export function assertSafeEntries(entries: readonly ArchiveEntry[]): void {
     if (reason) problems.push(reason)
 
     if (entry.type === "symlink" && entry.linkTarget) {
-      if (!symlinkResolvesInside(normalized, entry.linkTarget)) {
+      const target = resolvedSymlink(normalized, entry.linkTarget)
+
+      if (target === null) {
         problems.push(`symlink ${normalized} points outside the archive (${entry.linkTarget})`)
-      } else {
-        const target = resolvedSymlink(normalized, entry.linkTarget)
+      } else if (target) {
+        const targetReason = hardRejectReason(target)
 
-        if (target) {
-          const targetReason = hardRejectReason(target)
-
-          if (targetReason) {
-            problems.push(`symlink ${normalized} points at a forbidden path (${target})`)
-          }
+        if (targetReason) {
+          problems.push(`symlink ${normalized} points at a forbidden path (${target})`)
         }
       }
     }

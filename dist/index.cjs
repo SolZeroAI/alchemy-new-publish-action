@@ -45205,18 +45205,12 @@ function normalizeRelPath(input) {
   }
   return parts.join("/");
 }
-function linkInsidePackage(fromPath, target) {
+function resolvedSymlink(fromPath, target) {
   if (target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)) return null;
   const slash = fromPath.lastIndexOf("/");
   const dir = slash === -1 ? "" : fromPath.slice(0, slash);
   const joined = dir ? `${dir}/${target.replace(/\\/g, "/")}` : target.replace(/\\/g, "/");
   return normalizeRelPath(joined);
-}
-function symlinkResolvesInside(fromPath, target) {
-  return linkInsidePackage(fromPath, target) !== null;
-}
-function resolvedSymlink(fromPath, target) {
-  return linkInsidePackage(fromPath, target);
 }
 
 // src/manifest.ts
@@ -45520,7 +45514,7 @@ function packageRelativeTarget(root, fromPath, target) {
 }
 function symlinkArchiveTarget(root, relativePath, target) {
   if (!isAbsoluteLinkTarget(target)) {
-    return symlinkResolvesInside(relativePath, target) ? target : null;
+    return resolvedSymlink(relativePath, target) !== null ? target : null;
   }
   return absoluteSymlinkArchiveTarget(root, relativePath, target);
 }
@@ -45531,8 +45525,8 @@ function absoluteSymlinkArchiveTarget(root, relativePath, target) {
   const dir = slash === -1 ? "." : relativePath.slice(0, slash);
   const link = (0, import_posix.relative)(dir, packageRelative === "" ? "." : packageRelative);
   const archiveTarget = link === "" ? "." : link;
-  if (!symlinkResolvesInside(relativePath, archiveTarget)) return null;
   const resolved = resolvedSymlink(relativePath, archiveTarget);
+  if (resolved === null) return null;
   if (packageRelative === "") {
     if (resolved !== "") return null;
   } else if (resolved !== packageRelative) {
@@ -45563,9 +45557,6 @@ function formatOutsideSymlinkFailure(links) {
   return lines.join("\n");
 }
 function symlinkProblem(fromPath, target) {
-  if (!symlinkResolvesInside(fromPath, target)) {
-    return `symlink ${fromPath} points outside the package root (${target})`;
-  }
   const resolved = resolvedSymlink(fromPath, target);
   if (!resolved) {
     return `symlink ${fromPath} points outside the package root (${target})`;
@@ -48087,15 +48078,13 @@ function assertSafeEntries(entries) {
     const reason = hardRejectReason(normalized);
     if (reason) problems.push(reason);
     if (entry.type === "symlink" && entry.linkTarget) {
-      if (!symlinkResolvesInside(normalized, entry.linkTarget)) {
+      const target = resolvedSymlink(normalized, entry.linkTarget);
+      if (target === null) {
         problems.push(`symlink ${normalized} points outside the archive (${entry.linkTarget})`);
-      } else {
-        const target = resolvedSymlink(normalized, entry.linkTarget);
-        if (target) {
-          const targetReason = hardRejectReason(target);
-          if (targetReason) {
-            problems.push(`symlink ${normalized} points at a forbidden path (${target})`);
-          }
+      } else if (target) {
+        const targetReason = hardRejectReason(target);
+        if (targetReason) {
+          problems.push(`symlink ${normalized} points at a forbidden path (${target})`);
         }
       }
     }
