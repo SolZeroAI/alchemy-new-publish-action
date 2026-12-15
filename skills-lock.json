@@ -30,7 +30,7 @@
     "tsrs": {
       "source": "./.agents/skills/tsrs",
       "sourceType": "local",
-      "computedHash": "4e7b7d621094d4129109e454cd6cb38d7168e400faa0fcf8d99c3b3b1c663deb"
+      "computedHash": "4613040256001c3b957747a3fa63578ac17927d8975f751899f4059825441927"
     }
   }
 }
