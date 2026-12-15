@@ -8,7 +8,7 @@ description: >-
 
 # Use tsrs
 
-`tsrs` is a drop-in for the TypeScript 7 compiler (`tsc`). It reads `tsconfig.json` and reports diagnostics for the TypeScript commit named in `tsrs --help`. The package version ends in `-ts<TypeScript version>`, for example `0.20.1-ts7.1.0-beta`.
+`tsrs` is a drop-in for the TypeScript 7 compiler (`tsc`). It reads `tsconfig.json` and reports diagnostics for the TypeScript commit named in `tsrs --help`. The package version names that TypeScript release and a tsrs revision, for example `7.1.0-beta.tsrs7`.
 
 Typecheck with the project's typecheck script. In this repository that script is `tsrs --noEmit`, run with `nub run typecheck`. Keep that script on `tsrs`. `--fast` turns on performance modes that can disagree with the pinned TypeScript compiler. Leave it off for a normal typecheck.
 
