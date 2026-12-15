@@ -28,19 +28,11 @@ export function normalizeRelPath(input: string): string | null {
 }
 
 /** Resolved package-relative target, or null when `target` is absolute or escapes the root. */
-function linkInsidePackage(fromPath: string, target: string): string | null {
+export function resolvedSymlink(fromPath: string, target: string): string | null {
   if (target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)) return null
   const slash = fromPath.lastIndexOf("/")
   const dir = slash === -1 ? "" : fromPath.slice(0, slash)
   const joined = dir ? `${dir}/${target.replace(/\\/g, "/")}` : target.replace(/\\/g, "/")
 
   return normalizeRelPath(joined)
-}
-
-export function symlinkResolvesInside(fromPath: string, target: string): boolean {
-  return linkInsidePackage(fromPath, target) !== null
-}
-
-export function resolvedSymlink(fromPath: string, target: string): string | null {
-  return linkInsidePackage(fromPath, target)
 }
