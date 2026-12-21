@@ -17,21 +17,21 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@actions/core": "^3.0.1",
-    "es-module-lexer": "^3.0.4",
-    "ignore": "^7.0.5",
-    "sucrase": "^3.35.1",
-    "tar": "8.1.5"
+    "@actions/core": "3.0.1",
+    "es-module-lexer": "3.0.6",
+    "ignore": "7.0.18",
+    "sucrase": "3.35.1",
+    "tar": "8.1.9"
   },
   "devDependencies": {
-    "@types/node": "^24.10.1",
-    "esbuild": "^0.28.2",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "oxlint-plugin-solzero": "0.1.0",
-    "tegami": "1.5.0",
-    "tsrs": "7.1.0-beta.tsrs7",
-    "typescript": "7.0.2"
+    "tegami": "1.5.1",
+    "tsrs": "7.1.0-rc.5",
+    "typescript": "7.1.2"
   },
   "devEngines": {
     "packageManager": {
@@ -41,11 +41,11 @@
     },
     "runtime": {
       "name": "node",
-      "version": "24.15.0"
+      "version": "24.24.0"
     }
   },
   "engines": {
-    "node": ">=24.15.0 <25"
+    "node": "v24.24.0"
   },
   "packageManager": "nub@0.11.4",
   "allowScripts": {
