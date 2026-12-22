@@ -9,5 +9,6 @@ export default defineConfig({
   ignorePatterns: [...agentToolIgnorePatterns, "**/dist/**", "**/fixtures/**"],
   rules: {
     "anti-slop/no-runtime-typeof": ["error", { allowInTypeGuards: true }],
+    "solzero/no-colocated-tests": "error",
   },
 })
