@@ -24,7 +24,7 @@ Publishing is a multipart upload with sha256 checks, retries, JSONC parsing, and
 
 Dependencies are `@actions/core` (inputs, outputs, masking, OIDC, job summary), `tar` (the gzip pack, archive listing, and extraction), `ignore` (gitignore include/exclude patterns), `sucrase` (TypeScript and TSX type elision for the deploy-import check), and `es-module-lexer` (the import specifiers that remain). Tegami (`tegami` 1.6.0) versions and releases the repository. The registry client uses `fetch`.
 
-Packing does not use `tar.create`. That scheduler deadlocks on hardlinked trees and does not pause gzip when the file writer is full. `src/archive.ts` writes one entry at a time into a gzip stream that honors backpressure, then stores the `.tar.gz` in a temp file. `nub scripts/pack-large.mjs` packs a synthetic tree over 256 MiB uncompressed and checks that the gzip, sha256, and symlink entries come back. CI runs it as its own job.
+Packing uses `tar.create` with `gzip`, `portable`, `strict`, `jobs: 1`, and a 256 KiB `maxReadSize`. tar reads one path at a time and writes a hardlink to a packed file as a Link entry. A pipeline step counts the compressed bytes and stops the pack once they pass the size cap. `src/archive.ts` stores the `.tar.gz` in a temp file. `nub scripts/pack-large.mjs` packs a synthetic tree over 256 MiB uncompressed and checks that the gzip, sha256, and symlink entries come back. CI runs it as its own job.
 
 ## Releases
 
