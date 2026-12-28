@@ -22,7 +22,7 @@ nub scripts/pack-large.mjs
 
 Publishing is a multipart upload with sha256 checks, retries, JSONC parsing, and archive inspection. Those belong in a tested program. A composite action would shell out to `curl` and `tar`, which is harder to test and easier to leak a token when the shell traces commands. Node 24 is the current GitHub Actions JavaScript runtime. Node 20 was removed from hosted runners on 2026-09-23.
 
-Dependencies are `@actions/core` (inputs, outputs, masking, OIDC, job summary), `tar` (the gzip pack, archive listing, and extraction), `ignore` (gitignore include/exclude patterns), `sucrase` (TypeScript and TSX type elision for the deploy-import check), and `es-module-lexer` (the import specifiers that remain). Tegami (`tegami` 1.6.0) versions and releases the repository. The registry client uses `fetch`.
+Dependencies are `@actions/core` (inputs, outputs, masking, OIDC, job summary), `tar` (the gzip pack, archive listing, and extraction), `ignore` (gitignore include/exclude patterns), `sucrase` (TypeScript and TSX type elision for the deploy-import check), and `es-module-lexer` (the import specifiers that remain). Tegami (`tegami` 1.7.0) versions and releases the repository. The registry client uses `fetch`.
 
 Packing uses `tar.create` with `gzip`, `portable`, `strict`, `jobs: 1`, and a 256 KiB `maxReadSize`. tar reads one path at a time and writes a hardlink to a packed file as a Link entry. A pipeline step counts the compressed bytes and stops the pack once they pass the size cap. `src/archive.ts` stores the `.tar.gz` in a temp file. `nub scripts/pack-large.mjs` packs a synthetic tree over 256 MiB uncompressed and checks that the gzip, sha256, and symlink entries come back. CI runs it as its own job.
 
