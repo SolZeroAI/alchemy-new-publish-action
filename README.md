@@ -223,7 +223,7 @@ This action does not yank, deprecate, mint tokens, or submit a listing. `POST /v
 
 Production is `https://alchemy.new`. That origin is the default `registry-url`. The API Worker has no hostname of its own. The web host routes `/v1/*` to it, so `GET /v1/packages/...` is served on `https://alchemy.new`. Pre is `https://pre.alchemy.new`. Set `registry-url` to publish there. The deploy URL stays on `https://alchemy.new`.
 
-The OpenAPI document fetched while this action was written does not list `/v1/oidc/github/exchange` or `/v1/packages/...` yet. Those routes are the unpublished registry contract this action implements. `GET /v1/packages/example-org/example-stack` returned an empty 404. Nothing here was uploaded to a live registry.
+alchemy.new does not publish an OpenAPI document at `https://alchemy.new/openapi.json`. The action implements the registry routes in the table above. `GET /v1/packages/example-org/example-stack` returns HTTP 404 with JSON `code` `not_found` when the org does not exist.
 
 Other readings, where the contract was loose:
 
