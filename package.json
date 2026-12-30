@@ -21,7 +21,7 @@
     "es-module-lexer": "^3.0.4",
     "ignore": "^7.0.5",
     "sucrase": "^3.35.1",
-    "tar": "8.1.5"
+    "tar": "8.2.1"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
